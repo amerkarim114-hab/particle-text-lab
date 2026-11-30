@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particle Text Lab</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(1200px 700px at 50% 40%, #101a33 0%, #070a12 60%, #04060b 100%);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #e8eefc; display: flex; flex-direction: column; min-height: 100vh;
+  }
+  header { padding: 22px 24px 6px; text-align: center; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: #8fa3c9; }
+  p.sub { margin: 8px 0 0; font-size: 13px; color: #64759a; }
+  main { flex: 1; position: relative; min-height: 380px; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .bar { display: flex; gap: 10px; justify-content: center; padding: 14px 24px 26px; }
+  input {
+    background: #0d1424; border: 1px solid #22304d; color: #e8eefc; border-radius: 12px;
+    padding: 12px 16px; font-size: 15px; min-width: 240px; outline: none;
+  }
+  input:focus { border-color: #4b7bf5; }
+  button {
+    background: #2f5bea; color: #fff; border: 0; border-radius: 12px; padding: 12px 22px;
+    font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #3f68e0; }
+  footer { text-align: center; font-size: 12px; color: #4d5b78; padding-bottom: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Particle Text</h1>
+  <p class="sub">Type anything, press Morph. Move the pointer through the letters.</p>
+</header>
+<main><canvas id="c"></canvas></main>
+<div class="bar">
+  <input id="txt" value="HELLO" maxlength="14" aria-label="Text to morph into">
+  <button id="go">Morph</button>
+</div>
+<footer>Canvas 2D particles, no libraries</footer>
+<script>
+(function () {
+  var cv = document.getElementById('c');
+  var ctx = cv.getContext('2d');
+  var W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var parts = [];
+  var mouse = { x: -9999, y: -9999 };
+
+  function size() {
+    W = cv.clientWidth || 800;
+    H = cv.clientHeight || 400;
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function sample(text) {
+    var off = document.createElement('canvas');
+    var w = Math.max(1, Math.round(W)), h = Math.max(1, Math.round(H));
+    off.width = w; off.height = h;
+    var o = off.getContext('2d');
+    o.fillStyle = '#000'; o.fillRect(0, 0, w, h);
+    o.fillStyle = '#fff';
+    o.textAlign = 'center'; o.textBaseline = 'middle';
+    var fs = Math.min(h * 0.5, (w * 1.55) / Math.max(text.length, 1));
+    o.font = '800 ' + fs + 'px ui-sans-serif, system-ui, sans-serif';
+    o.fillText(text, w / 2, h / 2);
+    var data = o.getImageData(0, 0, w, h).data;
+    var pts = [];
+    var gap = Math.max(4, Math.round(fs / 30));
+    for (var y = 0; y < h; y += gap) {
+      for (var x = 0; x < w; x += gap) {
+        if (data[(y * w + x) * 4] > 128) pts.push([x, y]);
+      }
+    }
+    return pts;
+  }
+
+  function build(text, snap) {
+    var pts = sample(text);
+    if (!pts.length) return;
+    var n = pts.length;
+    while (parts.length < n) {
+      var a = Math.random() * Math.PI * 2;
+      parts.push({
+        x: Math.random() * W, y: Math.random() * H, vx: 0, vy: 0,
+        tx: 0, ty: 0, hue: 195 + Math.random() * 65, r: 1.2 + Math.random() * 1.4
+      });
+    }
+    parts.length = n;
+    for (var i = 0; i < n; i++) {
+      var p = parts[i];
+      p.tx = pts[i][0]; p.ty = pts[i][1];
+      if (snap) { p.x = p.tx; p.y = p.ty; p.vx = 0; p.vy = 0; }
+    }
+    draw();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      ctx.beginPath();
+      ctx.fillStyle = 'hsl(' + p.hue + ' 92% 70%)';
+      ctx.arc(p.x, p.y, p.r, 0, 6.283185);
+      ctx.fill();
+    }
+  }
+
+  function step() {
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      p.vx += (p.tx - p.x) * 0.10;
+      p.vy += (p.ty - p.y) * 0.10;
+      var dx = p.x - mouse.x, dy = p.y - mouse.y;
+      var d2 = dx * dx + dy * dy;
+      if (d2 < 5000 && d2 > 0.01) {
+        var f = (1 - d2 / 5000) * 26 / Math.sqrt(d2);
+        p.vx += dx * f * 0.12; p.vy += dy * f * 0.12;
+      }
+      p.vx *= 0.82; p.vy *= 0.82;
+      p.x += p.vx; p.y += p.vy;
+    }
+    draw();
+    requestAnimationFrame(step);
+  }
+
+  function scatter() {
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      p.x = Math.random() * W; p.y = Math.random() * H;
+      p.vx = (Math.random() - 0.5) * 14; p.vy = (Math.random() - 0.5) * 14;
+    }
+  }
+
+  function reset() {
+    size();
+    build((document.getElementById('txt').value || 'HELLO').trim() || 'HELLO', true);
+  }
+
+  window.addEventListener('resize', function () { size(); build((document.getElementById('txt').value || 'HELLO').trim(), true); });
+  cv.addEventListener('pointermove', function (e) {
+    var r = cv.getBoundingClientRect();
+    mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
+  });
+  cv.addEventListener('pointerleave', function () { mouse.x = -9999; mouse.y = -9999; });
+  cv.addEventListener('pointerdown', scatter);
+  document.getElementById('go').addEventListener('click', function () {
+    build((document.getElementById('txt').value || 'HELLO').trim() || 'HELLO', false);
+  });
+  document.getElementById('txt').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') build((e.target.value || 'HELLO').trim() || 'HELLO', false);
+  });
+
+  reset();
+  window.addEventListener('load', reset);
+  setTimeout(reset, 120);
+  requestAnimationFrame(step);
+})();
+</script>
+</body>
+</html>
